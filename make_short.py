@@ -42,7 +42,6 @@ def fetch_newest_unposted(posted_urls):
     root = ET.fromstring(resp.content)
 
     items = []
-    # Support RSS 2.0 (<item>) and Atom (<entry>)
     for item in root.findall(".//item"):
         title = clean_text(item.findtext("title"))
         link = (item.findtext("link") or "").strip()
@@ -100,7 +99,6 @@ def build_copy(item):
     if len(fact) > 180:
         fact = fact[:177].rsplit(" ", 1)[0] + "..."
 
-    # Title under 70 chars ending with #Shorts
     suffix = " #Shorts"
     max_title = 70 - len(suffix)
     yt_title = title_clean[:max_title].rstrip(" -:|") + suffix
@@ -135,14 +133,11 @@ def build_copy(item):
     }
 
 
-def escape_drawtext(text):
-    wrapped = "\n".join(textwrap.wrap(text, width=26)[:5])
-    return (
-        wrapped.replace("\\", "\\\\")
-        .replace(":", "\\:")
-        .replace("'", "\\'")
-        .replace("%", "\\%")
-    )
+def write_text_file(text, filename, width=24):
+    wrapped = "\n".join(textwrap.wrap(text, width=width)[:5])
+    with open(filename, "w", encoding="utf-8") as f:
+        f.write(wrapped)
+    return filename
 
 
 def generate_voiceover(text, audio_path="voice.mp3"):
@@ -167,37 +162,37 @@ def render_video(broll_list, pin_path, copy_data, duration, out_file="output.mp4
     d2 = round(duration * 0.40, 2)
     d3 = round(duration - d1 - d2, 2)
 
-    hook_txt = escape_drawtext(copy_data["hook"])
-    fact_txt = escape_drawtext(copy_data["fact"])
-    cta_txt = escape_drawtext("Full guide at webhostlens.com\nCheck before you buy")
+    hook_file = write_text_file(copy_data["hook"], "hook.txt", width=22)
+    fact_file = write_text_file(copy_data["fact"], "fact.txt", width=26)
+    cta_file = write_text_file("Full guide at\nwebhostlens.com\n\nCheck before you buy", "cta.txt", width=24)
 
     if pin_path:
         mid_input = ["-loop", "1", "-t", str(d2), "-i", pin_path]
         mid_filter = (
             f"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
-            f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0f172a,setsar=1,"
+            f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0f172a,setsar=1,fps=30,format=yuv420p,"
             f"drawbox=x=40:y=1420:w=1000:h=360:color=black@0.75:t=fill,"
-            f"drawtext=fontfile={FONT_PATH}:text='{fact_txt}':fontcolor=white:fontsize=38:"
+            f"drawtext=fontfile={FONT_PATH}:textfile={fact_file}:fontcolor=white:fontsize=38:"
             f"x=(w-text_w)/2:y=1460:line_spacing=12[v1];"
         )
     else:
         mid_input = ["-stream_loop", "-1", "-t", str(d2), "-i", clip2]
         mid_filter = (
-            f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+            f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
             f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.55:t=fill,"
-            f"drawtext=fontfile={FONT_PATH}:text='{fact_txt}':fontcolor=white:fontsize=46:"
+            f"drawtext=fontfile={FONT_PATH}:textfile={fact_file}:fontcolor=white:fontsize=46:"
             f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=16[v1];"
         )
 
     filter_complex = (
-        f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+        f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
         f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.45:t=fill,"
-        f"drawtext=fontfile={FONT_PATH}:text='{hook_txt}':fontcolor=white:fontsize=54:"
+        f"drawtext=fontfile={FONT_PATH}:textfile={hook_file}:fontcolor=white:fontsize=54:"
         f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=18[v0];"
         + mid_filter
-        + f"[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,"
+        + f"[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
         f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.50:t=fill,"
-        f"drawtext=fontfile={FONT_PATH}:text='{cta_txt}':fontcolor=#38bdf8:fontsize=48:"
+        f"drawtext=fontfile={FONT_PATH}:textfile={cta_file}:fontcolor=#38bdf8:fontsize=48:"
         f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=18[v2];"
         f"[v0][v1][v2]concat=n=3:v=1:a=0[vout]"
     )
@@ -232,7 +227,7 @@ def upload_to_youtube(video_file, copy_data):
             "title": copy_data["yt_title"],
             "description": copy_data["yt_description"],
             "tags": copy_data["tags"],
-            "categoryId": "28",  # Science & Technology
+            "categoryId": "28",
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
