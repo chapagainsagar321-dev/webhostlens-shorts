@@ -12,10 +12,11 @@ from bs4 import BeautifulSoup
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+from PIL import Image, ImageDraw, ImageFont
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted.json"
-PRIVACY_STATUS = "unlisted"  # Change to "public" after your first test succeeds!
+PRIVACY_STATUS = "unlisted"  # Change to "public" after you verify the new video!
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
@@ -33,6 +34,12 @@ def save_posted(posted):
 
 def clean_text(raw):
     text = BeautifulSoup(raw or "", "html.parser").get_text(" ", strip=True)
+    replacements = {
+        "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+        "\u2013": "-", "\u2014": "-", "\u00a0": " ", "\u2026": "...",
+    }
+    for k, v in replacements.items():
+        text = text.replace(k, v)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -133,10 +140,33 @@ def build_copy(item):
     }
 
 
-def write_text_file(text, filename, width=24):
-    wrapped = "\n".join(textwrap.wrap(text, width=width)[:5])
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(wrapped)
+def make_text_overlay(lines, filename, font_size=50, text_color=(255, 255, 255, 255), y_center=960, box_alpha=170):
+    img = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.truetype(FONT_PATH, font_size)
+
+    text_block = "\n".join(lines)
+    bbox = draw.multiline_textbbox((0, 0), text_block, font=font, spacing=18, align="center")
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+
+    pad_x, pad_y = 50, 40
+    x1 = max(40, (1080 - tw) // 2 - pad_x)
+    x2 = min(1040, (1080 + tw) // 2 + pad_x)
+    y1 = y_center - th // 2 - pad_y
+    y2 = y_center + th // 2 + pad_y
+
+    draw.rounded_rectangle([x1, y1, x2, y2], radius=28, fill=(15, 23, 42, box_alpha))
+    draw.multiline_text(
+        (540, y_center),
+        text_block,
+        font=font,
+        fill=text_color,
+        anchor="mm",
+        spacing=18,
+        align="center",
+    )
+    img.save(filename)
     return filename
 
 
@@ -162,39 +192,39 @@ def render_video(broll_list, pin_path, copy_data, duration, out_file="output.mp4
     d2 = round(duration * 0.40, 2)
     d3 = round(duration - d1 - d2, 2)
 
-    hook_file = write_text_file(copy_data["hook"], "hook.txt", width=22)
-    fact_file = write_text_file(copy_data["fact"], "fact.txt", width=26)
-    cta_file = write_text_file("Full guide at\nwebhostlens.com\n\nCheck before you buy", "cta.txt", width=24)
+    hook_png = make_text_overlay(textwrap.wrap(copy_data["hook"], width=22)[:5], "hook.png", font_size=54, y_center=960)
+    fact_y = 1560 if pin_path else 960
+    fact_size = 38 if pin_path else 46
+    fact_png = make_text_overlay(textwrap.wrap(copy_data["fact"], width=28)[:5], "fact.png", font_size=fact_size, y_center=fact_y, box_alpha=210)
+    cta_png = make_text_overlay(
+        ["Full guide at", "webhostlens.com", "", "Check before you buy"],
+        "cta.png",
+        font_size=48,
+        text_color=(56, 189, 248, 255),
+        y_center=960,
+    )
 
     if pin_path:
         mid_input = ["-loop", "1", "-t", str(d2), "-i", pin_path]
-        mid_filter = (
-            f"[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
-            f"pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0f172a,setsar=1,fps=30,format=yuv420p,"
-            f"drawbox=x=40:y=1420:w=1000:h=360:color=black@0.75:t=fill,"
-            f"drawtext=fontfile={FONT_PATH}:textfile={fact_file}:fontcolor=white:fontsize=38:"
-            f"x=(w-text_w)/2:y=1460:line_spacing=12[v1];"
+        mid_prep = (
+            "[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,"
+            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=#0f172a,setsar=1,fps=30,format=yuv420p[b1];"
         )
     else:
         mid_input = ["-stream_loop", "-1", "-t", str(d2), "-i", clip2]
-        mid_filter = (
-            f"[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
-            f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.55:t=fill,"
-            f"drawtext=fontfile={FONT_PATH}:textfile={fact_file}:fontcolor=white:fontsize=46:"
-            f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=16[v1];"
+        mid_prep = (
+            "[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+            "setsar=1,fps=30,format=yuv420p[b1];"
         )
 
     filter_complex = (
-        f"[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
-        f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.45:t=fill,"
-        f"drawtext=fontfile={FONT_PATH}:textfile={hook_file}:fontcolor=white:fontsize=54:"
-        f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=18[v0];"
-        + mid_filter
-        + f"[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,"
-        f"drawbox=x=0:y=0:w=1080:h=1920:color=black@0.50:t=fill,"
-        f"drawtext=fontfile={FONT_PATH}:textfile={cta_file}:fontcolor=#38bdf8:fontsize=48:"
-        f"x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=18[v2];"
-        f"[v0][v1][v2]concat=n=3:v=1:a=0[vout]"
+        "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p[b0];"
+        + mid_prep
+        + "[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p[b2];"
+        + "[b0][4:v]overlay=0:0[v0];"
+        + "[b1][5:v]overlay=0:0[v1];"
+        + "[b2][6:v]overlay=0:0[v2];"
+        + "[v0][v1][v2]concat=n=3:v=1:a=0[vout]"
     )
 
     cmd = [
@@ -203,6 +233,9 @@ def render_video(broll_list, pin_path, copy_data, duration, out_file="output.mp4
         *mid_input,
         "-stream_loop", "-1", "-t", str(d3), "-i", clip2,
         "-i", "voice.mp3",
+        "-i", hook_png,
+        "-i", fact_png,
+        "-i", cta_png,
         "-filter_complex", filter_complex,
         "-map", "[vout]", "-map", "3:a",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30",
