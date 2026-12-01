@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted.json"
-PRIVACY_STATUS = "unlisted"  # Change to "public" after you verify the new video!
+PRIVACY_STATUS = "public"  # Change to "public" after you verify the new video!
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
