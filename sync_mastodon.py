@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted_mastodon.json"
-VISIBILITY = "unlisted"  # Change to "public" after your first test!
+VISIBILITY = "public"  # Change to "public" after your first test!
 
 
 def load_posted():
