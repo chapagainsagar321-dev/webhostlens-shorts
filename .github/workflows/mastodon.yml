@@ -1,0 +1,37 @@
+name: Auto Post to Mastodon
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 14 * * 1,3,5"  # Mon, Wed, Fri at 14:00 UTC
+
+permissions:
+  contents: write
+
+jobs:
+  post-mastodon:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4
+
+      - name: Post to Mastodon
+        env:
+          MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
+          MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
+        run: python sync_mastodon.py
+
+      - name: Save posted log
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add posted_mastodon.json
+          git diff --staged --quiet || git commit -m "Log Mastodon post"
+          git push
