@@ -121,7 +121,7 @@ def build_copy(item):
     yt_description = (
         f"{fact}\n\n"
         f"Check current pricing and limits before you sign up.\n\n"
-        f"Full guide: {item['link']}\n\n"
+        f"Full guide: {item['link']}?utm_source=youtube&utm_medium=shorts\n\n"
         f"Made with AI-generated footage.\n\n"
         f"#WebHosting #WebsiteTips #HostingComparison #SmallBusinessTech #Shorts"
     )
