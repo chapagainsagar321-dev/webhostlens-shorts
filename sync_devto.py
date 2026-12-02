@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted_devto.json"
-PUBLISH_LIVE = False  # Switch to True after reviewing your first draft on dev.to!
+PUBLISH_LIVE = True  # Switch to True after reviewing your first draft on dev.to!
 
 
 def load_posted():
