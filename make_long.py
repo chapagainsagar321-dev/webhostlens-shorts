@@ -2,6 +2,7 @@ import json
 import os
 import random
 import re
+import time
 import subprocess
 import textwrap
 import xml.etree.ElementTree as ET
@@ -158,10 +159,21 @@ def make_slide_png(heading, body, filename, accent=(56, 189, 248, 255), step_lab
 
 
 def generate_tts(text, audio_path):
-    subprocess.run(
-        ["edge-tts", "--voice", "en-US-AndrewNeural", "--text", text, "--write-media", audio_path],
-        check=True,
-    )
+    voices = ["en-US-AndrewNeural", "en-US-GuyNeural", "en-US-AriaNeural"]
+    for attempt, voice in enumerate(voices):
+        try:
+            if attempt > 0:
+                time.sleep(3 * attempt)
+            subprocess.run(
+                ["edge-tts", "--voice", voice, "--text", text, "--write-media", audio_path],
+                check=True,
+            )
+            break
+        except subprocess.CalledProcessError:
+            if attempt == len(voices) - 1:
+                from gtts import gTTS
+                gTTS(text=text, lang="en").save(audio_path)
+    time.sleep(1.5)
     dur = subprocess.check_output(
         [
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
