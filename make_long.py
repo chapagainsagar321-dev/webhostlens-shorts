@@ -132,31 +132,30 @@ def make_slide_png(heading, body, filename, accent=(56, 189, 248, 255), step_lab
     img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # Dark card backdrop for readability
-    draw.rounded_rectangle([120, 120, 1800, 960], radius=36, fill=(15, 23, 42, 215), outline=(56, 189, 248, 120), width=3)
+    # Compact lower-third card so the top half of the video stays open
+    draw.rounded_rectangle([100, 560, 1820, 1000], radius=28, fill=(15, 23, 42, 175), outline=(56, 189, 248, 110), width=2)
 
-    font_tag = ImageFont.truetype(FONT_PATH, 30)
-    font_h = ImageFont.truetype(FONT_PATH, 60)
-    font_b = ImageFont.truetype(FONT_REG_PATH, 42)
+    font_tag = ImageFont.truetype(FONT_PATH, 24)
+    font_h = ImageFont.truetype(FONT_PATH, 46)
+    font_b = ImageFont.truetype(FONT_REG_PATH, 32)
 
-    y = 200
+    y = 595
     if step_label:
-        draw.text((200, y), step_label.upper(), font=font_tag, fill=accent)
-        y += 65
+        draw.text((160, y), step_label.upper(), font=font_tag, fill=accent)
+        y += 45
 
-    h_lines = textwrap.wrap(heading, width=38)[:3]
+    h_lines = textwrap.wrap(heading, width=48)[:2]
     h_text = "\n".join(h_lines)
-    draw.multiline_text((200, y), h_text, font=font_h, fill=(255, 255, 255, 255), spacing=14)
-    y += len(h_lines) * 78 + 35
+    draw.multiline_text((160, y), h_text, font=font_h, fill=(255, 255, 255, 255), spacing=10)
+    y += len(h_lines) * 58 + 20
 
     if body:
-        b_lines = textwrap.wrap(body, width=62)[:6]
+        b_lines = textwrap.wrap(body, width=82)[:4]
         b_text = "\n".join(b_lines)
-        draw.multiline_text((200, y), b_text, font=font_b, fill=(226, 232, 240, 255), spacing=18)
+        draw.multiline_text((160, y), b_text, font=font_b, fill=(226, 232, 240, 255), spacing=12)
 
     img.save(filename)
     return filename
-
 
 def generate_tts(text, audio_path):
     voices = ["en-US-AndrewNeural", "en-US-GuyNeural", "en-US-AriaNeural"]
