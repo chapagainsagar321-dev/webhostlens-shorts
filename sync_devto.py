@@ -2,13 +2,15 @@ import json
 import os
 import re
 import xml.etree.ElementTree as ET
+from urllib.parse import urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted_devto.json"
-PUBLISH_LIVE = True  # Switch to True after reviewing your first draft on dev.to!
+PUBLISH_LIVE = True
+TITLE_SUFFIX = " | Web Host Lens"
 
 
 def load_posted():
@@ -28,7 +30,24 @@ def clean_text(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def clean_url(url):
+    """Drop tracking parameters (the feed links carry Pinterest UTM tags)."""
+    return (url or "").split("#")[0].split("?")[0].strip()
+
+
+def url_key(url):
+    return clean_url(url).rstrip("/")
+
+
+def clean_title(title):
+    """Remove the brand suffix and the feed's category tag (e.g. " | Web hosting")."""
+    title = (title or "").replace(TITLE_SUFFIX, "").strip()
+    head = title.split(" | ")[0].strip()
+    return head if len(head) >= 15 else title
+
+
 def fetch_newest_unposted(posted_urls):
+    posted_urls = {url_key(u) for u in posted_urls}
     resp = requests.get(FEED_URL, timeout=30)
     resp.raise_for_status()
     root = ET.fromstring(resp.content)
@@ -36,9 +55,9 @@ def fetch_newest_unposted(posted_urls):
     items = []
     for item in root.findall(".//item"):
         title = clean_text(item.findtext("title"))
-        link = (item.findtext("link") or "").strip()
+        link = clean_url(item.findtext("link"))
         summary = clean_text(item.findtext("description"))
-        if link and link not in posted_urls:
+        if link and url_key(link) not in posted_urls:
             items.append({"title": title, "link": link, "summary": summary})
 
     if not items:
@@ -46,12 +65,12 @@ def fetch_newest_unposted(posted_urls):
         for entry in root.findall(".//atom:entry", ns):
             title = clean_text(entry.findtext("atom:title", default="", namespaces=ns))
             link_el = entry.find("atom:link", ns)
-            link = (link_el.attrib.get("href", "") if link_el is not None else "").strip()
+            link = clean_url(link_el.attrib.get("href", "") if link_el is not None else "")
             summary = clean_text(
                 entry.findtext("atom:summary", default="", namespaces=ns)
                 or entry.findtext("atom:content", default="", namespaces=ns)
             )
-            if link and link not in posted_urls:
+            if link and url_key(link) not in posted_urls:
                 items.append({"title": title, "link": link, "summary": summary})
 
     if not items:
@@ -60,7 +79,7 @@ def fetch_newest_unposted(posted_urls):
 
 
 def build_markdown(item):
-    title_clean = item["title"].replace(" | Web Host Lens", "").strip()
+    title_clean = clean_title(item["title"])
     utm_link = f"{item['link']}?utm_source=devto&utm_medium=article"
     sections_md = []
 
@@ -104,16 +123,35 @@ def build_markdown(item):
     return title_clean, body
 
 
+def devto_tags(item):
+    """Dev.to allows at most 4 lowercase alphanumeric tags; pick them from the page type."""
+    section = urlparse(item["link"]).path.strip("/").split("/")[0]
+    text = (item["title"] + " " + item["link"]).lower()
+    tags = ["webdev", "hosting"]
+    if "wordpress" in text or "wp-engine" in text or "wp engine" in text:
+        tags.append("wordpress")
+    if section == "tutorials":
+        tags += ["tutorial", "beginners"]
+    elif section == "providers":
+        tags.append("review")
+    elif "domain" in text or "dns" in text:
+        tags.append("dns")
+    elif "backup" in text or "security" in text:
+        tags.append("security")
+    elif section in ("services", "countries", "markets"):
+        tags.append("cloud")
+    return list(dict.fromkeys(tags))[:4]
+
+
 def publish_to_devto(item, title_clean, body_md):
-    # Dev.to requires max 4 lowercase alphanumeric tags
-    tags = ["webdev", "hosting", "beginners", "tutorial"]
+    tags = devto_tags(item)
     payload = {
         "article": {
             "title": title_clean,
             "published": PUBLISH_LIVE,
             "body_markdown": body_md,
             "tags": tags,
-            "canonical_url": item["link"],
+            "canonical_url": clean_url(item["link"]),
             "description": item["summary"][:150],
         }
     }
@@ -125,7 +163,7 @@ def publish_to_devto(item, title_clean, body_md):
     if r.status_code not in (200, 201):
         raise RuntimeError(f"Dev.to API error {r.status_code}: {r.text}")
     data = r.json()
-    print("Created Dev.to article:", data.get("url"), "| published:", data.get("published"))
+    print("Created Dev.to article:", data.get("url"), "| published_at:", data.get("published_at"), "| tags:", tags)
 
 
 def main():
