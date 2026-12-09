@@ -8,7 +8,8 @@ from bs4 import BeautifulSoup
 
 FEED_URL = "https://webhostlens.com/feed.xml"
 POSTED_FILE = "posted_mastodon.json"
-VISIBILITY = "public"  # Change to "public" after your first test!
+VISIBILITY = "public"
+TITLE_SUFFIX = " | Web Host Lens"
 
 
 def load_posted():
@@ -28,7 +29,24 @@ def clean_text(raw):
     return re.sub(r"\s+", " ", text).strip()
 
 
+def clean_url(url):
+    """Drop tracking parameters (the feed links carry Pinterest UTM tags)."""
+    return (url or "").split("#")[0].split("?")[0].strip()
+
+
+def url_key(url):
+    return clean_url(url).rstrip("/")
+
+
+def clean_title(title):
+    """Remove the brand suffix and the feed's category tag (e.g. " | Web hosting")."""
+    title = (title or "").replace(TITLE_SUFFIX, "").strip()
+    head = title.split(" | ")[0].strip()
+    return head if len(head) >= 15 else title
+
+
 def fetch_newest_unposted(posted_urls):
+    posted_urls = {url_key(u) for u in posted_urls}
     resp = requests.get(FEED_URL, timeout=30)
     resp.raise_for_status()
     root = ET.fromstring(resp.content)
@@ -36,9 +54,9 @@ def fetch_newest_unposted(posted_urls):
     items = []
     for item in root.findall(".//item"):
         title = clean_text(item.findtext("title"))
-        link = (item.findtext("link") or "").strip()
+        link = clean_url(item.findtext("link"))
         summary = clean_text(item.findtext("description"))
-        if link and link not in posted_urls:
+        if link and url_key(link) not in posted_urls:
             items.append({"title": title, "link": link, "summary": summary})
 
     if not items:
@@ -46,12 +64,12 @@ def fetch_newest_unposted(posted_urls):
         for entry in root.findall(".//atom:entry", ns):
             title = clean_text(entry.findtext("atom:title", default="", namespaces=ns))
             link_el = entry.find("atom:link", ns)
-            link = (link_el.attrib.get("href", "") if link_el is not None else "").strip()
+            link = clean_url(link_el.attrib.get("href", "") if link_el is not None else "")
             summary = clean_text(
                 entry.findtext("atom:summary", default="", namespaces=ns)
                 or entry.findtext("atom:content", default="", namespaces=ns)
             )
-            if link and link not in posted_urls:
+            if link and url_key(link) not in posted_urls:
                 items.append({"title": title, "link": link, "summary": summary})
 
     if not items:
@@ -60,7 +78,7 @@ def fetch_newest_unposted(posted_urls):
 
 
 def build_post(item):
-    title_clean = item["title"].replace(" | Web Host Lens", "").strip()
+    title_clean = clean_title(item["title"])
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", item["summary"]) if len(s.strip()) > 20]
     fact = sentences[0] if sentences else item["summary"][:180]
     if len(fact) > 180:
@@ -68,9 +86,16 @@ def build_post(item):
 
     utm_link = f"{item['link']}?utm_source=mastodon&utm_medium=social"
     hashtags = "#WebHosting #WebsiteTips #HostingComparison #SmallBusiness"
+    text = (item["title"] + " " + item["link"]).lower()
+    if "wordpress" in text or "wp-engine" in text:
+        hashtags += " #WordPress"
 
-    post = f"{title_clean}\n\n{fact}\n\nFull guide: {utm_link}\n\n{hashtags}"
-    return post[:495]
+    # Mastodon counts any link as 23 characters; trim the fact, never the link or tags.
+    fixed = len(title_clean) + 23 + len(hashtags) + len("\n\n\n\nFull guide: \n\n")
+    room = max(60, 490 - fixed)
+    if len(fact) > room:
+        fact = fact[:room - 3].rsplit(" ", 1)[0] + "..."
+    return f"{title_clean}\n\n{fact}\n\nFull guide: {utm_link}\n\n{hashtags}"
 
 
 def post_to_mastodon(status_text):
